@@ -346,7 +346,14 @@ impl Gateway {
         let yara = self.yara.clone();
         let limit = self.cfg.scan_timeout;
         let raw = data.to_vec();
+        let ooxml = kind.is_some_and(Kind::is_ooxml);
         let result = tokio::task::spawn_blocking(move || {
+            if ooxml {
+                let rels = crate::scan::filetype::ooxml_relationships(&raw);
+                if !rels.is_empty() {
+                    targets.push(rels);
+                }
+            }
             let mut all = yara.scan(&raw, limit)?;
             for t in &targets {
                 all.extend(yara.scan(t, limit)?);

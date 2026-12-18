@@ -41,7 +41,13 @@ CLAMAV_ENABLED=false ./target/release/file-gateway    # gRPC :50051, HTTP :8080
 
 ## What a scan does
 
-1. size limit, then the **real type from the bytes** (a renamed `.exe` is not a PDF)
+1. size limit, then the **real type from the bytes** (a renamed `.exe` is not a PDF).
+   Accepted by default: PDF, PNG, JPEG, TIFF, WebP, XLSX, XLS. Also checked
+   when a caller lists them in `types`: DOCX, GIF, audio (MP3, WAV, Ogg, M4A,
+   AAC, WebM) and video (MP4, MOV, WebM). These are scanned (ClamAV + YARA),
+   never rendered. For DOCX/XLSX the relationship parts are decompressed and
+   scanned too, to catch remote templates and external objects. The verdict
+   carries `detected_mime`, so callers can store a file under its real type
 2. **ClamAV** (clamd over TCP)
 3. **PDF structure check** - the PDF is parsed (in a separate, time-limited
    process) and every object is inspected; compressed object streams and
@@ -147,7 +153,7 @@ Treat `scan_failed`, and any error reaching the gateway, as "not accepted".
 | `GATEWAY_GRPC_ADDR` | `0.0.0.0:50051` | |
 | `GATEWAY_HTTP_ADDR` | `0.0.0.0:8080` | `off` disables HTTP |
 | `GATEWAY_API_TOKEN` | - | require `Bearer` token |
-| `CLAMAV_ENABLED` / `CLAMAV_ADDR` | `true` / `127.0.0.1:3310` | |
+| `CLAMAV_ENABLED` / `CLAMAV_ADDR` | `true` / `127.0.0.1:3310` | clamd's `StreamMaxLength` defaults to 25M: raise it (`CLAMD_CONF_StreamMaxLength=100M` in the clamav container) or larger files give `scan_failed` |
 | `YARA_ENABLED` / `YARA_RULES_DIR` | `true` / `./rules` | rules reload automatically on change; the PDF structure check follows `YARA_ENABLED` |
 | `GATEWAY_ALLOW_CLIENT_DISABLE` | `false` | may callers switch a scanner off per request |
 | `MAX_FILE_MB` | `100` | callers can only lower it |

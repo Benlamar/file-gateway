@@ -40,6 +40,16 @@ fn kind_from_pb(t: i32) -> Option<Kind> {
         FileType::Webp => Some(Kind::Webp),
         FileType::Xlsx => Some(Kind::Xlsx),
         FileType::Xls => Some(Kind::Xls),
+        FileType::Docx => Some(Kind::Docx),
+        FileType::Gif => Some(Kind::Gif),
+        FileType::Mp3 => Some(Kind::Mp3),
+        FileType::Wav => Some(Kind::Wav),
+        FileType::Ogg => Some(Kind::Ogg),
+        FileType::Webm => Some(Kind::Webm),
+        FileType::M4a => Some(Kind::M4a),
+        FileType::Mp4 => Some(Kind::Mp4),
+        FileType::Mov => Some(Kind::Mov),
+        FileType::Aac => Some(Kind::Aac),
         FileType::Unspecified => None,
     }
 }
@@ -53,6 +63,16 @@ fn kind_to_pb(k: Option<Kind>) -> i32 {
         Some(Kind::Webp) => FileType::Webp,
         Some(Kind::Xlsx) => FileType::Xlsx,
         Some(Kind::Xls) => FileType::Xls,
+        Some(Kind::Docx) => FileType::Docx,
+        Some(Kind::Gif) => FileType::Gif,
+        Some(Kind::Mp3) => FileType::Mp3,
+        Some(Kind::Wav) => FileType::Wav,
+        Some(Kind::Ogg) => FileType::Ogg,
+        Some(Kind::Webm) => FileType::Webm,
+        Some(Kind::M4a) => FileType::M4a,
+        Some(Kind::Mp4) => FileType::Mp4,
+        Some(Kind::Mov) => FileType::Mov,
+        Some(Kind::Aac) => FileType::Aac,
         None => FileType::Unspecified,
     }) as i32
 }
@@ -67,6 +87,10 @@ fn outcome_to_pb(s: &ScanOutcome) -> ScanResult {
         }) as i32,
         sha256: s.sha256.clone(),
         detected_type: kind_to_pb(s.detected_type),
+        detected_mime: s
+            .detected_type
+            .map(|k| k.mime().to_string())
+            .unwrap_or_default(),
         size_bytes: s.size_bytes,
         findings: s
             .findings
@@ -361,11 +385,7 @@ impl FileGateway for Service {
             if let (Some(store), Some(prefix)) = (&gw.storage, &prefix)
                 && output.store_original
             {
-                let ext = kind.name().to_ascii_lowercase();
-                let ext = ext
-                    .split(|c: char| !c.is_ascii_alphanumeric())
-                    .next()
-                    .unwrap_or("bin");
+                let ext = kind.ext();
                 match store
                     .put(&format!("{prefix}/original.{ext}"), data.clone())
                     .await

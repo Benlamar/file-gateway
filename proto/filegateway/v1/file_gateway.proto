@@ -51,6 +51,18 @@ enum FileType {
   FILE_TYPE_WEBP = 5;
   FILE_TYPE_XLSX = 6;
   FILE_TYPE_XLS = 7;
+  // Scanned only (ClamAV + YARA); never rendered. Accepted only when listed
+  // in allowed_types.
+  FILE_TYPE_DOCX = 8;
+  FILE_TYPE_GIF = 9;
+  FILE_TYPE_MP3 = 10;
+  FILE_TYPE_WAV = 11;
+  FILE_TYPE_OGG = 12;
+  FILE_TYPE_WEBM = 13;
+  FILE_TYPE_M4A = 14;
+  FILE_TYPE_MP4 = 15;
+  FILE_TYPE_MOV = 16;
+  FILE_TYPE_AAC = 17;
 }
 
 // Per-request scanner switches. Unset = the gateway's configured default.
@@ -117,6 +129,7 @@ message ScanResult {
   bool clamav_ran = 8;
   bool yara_ran = 9;
   uint64 duration_ms = 10;
+  string detected_mime = 11;           // MIME type of detected_type, e.g. "image/png"
 }
 
 message ProcessEvent {

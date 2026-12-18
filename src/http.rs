@@ -60,6 +60,16 @@ fn parse_kind(s: &str) -> Option<Kind> {
         "webp" => Kind::Webp,
         "xlsx" => Kind::Xlsx,
         "xls" => Kind::Xls,
+        "docx" => Kind::Docx,
+        "gif" => Kind::Gif,
+        "mp3" => Kind::Mp3,
+        "wav" => Kind::Wav,
+        "ogg" | "oga" | "opus" => Kind::Ogg,
+        "webm" => Kind::Webm,
+        "m4a" => Kind::M4a,
+        "mp4" | "m4v" => Kind::Mp4,
+        "mov" => Kind::Mov,
+        "aac" => Kind::Aac,
         _ => return None,
     })
 }
@@ -130,5 +140,12 @@ async fn scan(
     } else {
         StatusCode::OK
     };
-    (code, Json(result)).into_response()
+    let mut body = serde_json::to_value(&result).unwrap_or_default();
+    if let Some(obj) = body.as_object_mut() {
+        obj.insert(
+            "detected_mime".into(),
+            result.detected_type.map(|k| k.mime()).into(),
+        );
+    }
+    (code, Json(body)).into_response()
 }
