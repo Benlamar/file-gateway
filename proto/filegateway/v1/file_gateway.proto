@@ -1,0 +1,179 @@
+// File Gateway API v1 - security scanning and document rendering for
+// untrusted files, usable from any service (Go, Python/FastAPI, ...).
+//
+// Rules: add fields only; never renumber, rename or reuse a field number.
+// Generate clients from this file:
+//   Go:     protoc --go_out=. --go-grpc_out=. --go_opt=Mfilegateway/v1/file_gateway.proto=<your/module/path> ...
+//   Python: python -m grpc_tools.protoc -I proto --python_out=. --grpc_python_out=. proto/filegateway/v1/file_gateway.proto
+syntax = "proto3";
+
+package filegateway.v1;
+
+service FileGateway {
+  // Security check only. Stream: first message FileInfo, then data chunks
+  // (up to 1 MiB each). Returns the verdict; nothing is stored.
+  rpc ScanFile(stream UploadChunk) returns (ScanResult);
+
+  // Scan, then turn the document into page images. PDFs are rendered page by
+  // page; an image upload becomes a single page. Events: progress, the scan
+  // verdict (always, before any rendering), one Page per page, then Done.
+  // If the scan does not pass, the stream ends after the verdict and nothing
+  // is rendered or stored.
+  rpc ProcessDocument(stream UploadChunk) returns (stream ProcessEvent);
+
+  // Gateway, scanner and storage state.
+  rpc Health(HealthRequest) returns (HealthResponse);
+}
+
+message UploadChunk {
+  oneof part {
+    FileInfo info = 1;   // first message, exactly once
+    bytes data = 2;      // the file
+  }
+}
+
+message FileInfo {
+  string filename = 1;                 // for logs and messages only
+  uint64 size_bytes = 2;               // optional; if set, must match what arrives
+  repeated FileType allowed_types = 3; // empty = the gateway's default set
+  ScanPolicy policy = 4;               // optional per-request switches
+  RenderOptions render = 5;            // ProcessDocument only
+  OutputOptions output = 6;            // ProcessDocument only
+  map<string, string> labels = 7;      // free-form (caller, request id); echoed in logs
+}
+
+enum FileType {
+  FILE_TYPE_UNSPECIFIED = 0;
+  FILE_TYPE_PDF = 1;
+  FILE_TYPE_PNG = 2;
+  FILE_TYPE_JPEG = 3;
+  FILE_TYPE_TIFF = 4;
+  FILE_TYPE_WEBP = 5;
+  FILE_TYPE_XLSX = 6;
+  FILE_TYPE_XLS = 7;
+}
+
+// Per-request scanner switches. Unset = the gateway's configured default.
+// A caller can only switch a scanner OFF if the gateway allows it
+// (GATEWAY_ALLOW_CLIENT_DISABLE); otherwise the request is refused.
+message ScanPolicy {
+  optional bool clamav = 1;
+  optional bool yara = 2;
+  optional uint32 max_file_mb = 3;     // can only lower the gateway's limit
+}
+
+message RenderOptions {
+  uint32 dpi = 1;                      // 0 = gateway default (200)
+  ImageFormat format = 2;              // UNSPECIFIED = PNG
+  uint32 max_pages = 3;                // 0 = gateway default; can only lower it
+  uint32 jpeg_quality = 4;             // 1-100, JPEG only; 0 = 90
+}
+
+enum ImageFormat {
+  IMAGE_FORMAT_UNSPECIFIED = 0;
+  IMAGE_FORMAT_PNG = 1;
+  IMAGE_FORMAT_JPEG = 2;
+}
+
+message OutputOptions {
+  // STORE: write images to the gateway's object storage (S3 / MinIO) and
+  // return keys. INLINE: send the image bytes in the Page events.
+  // UNSPECIFIED: STORE if storage is configured, else INLINE.
+  OutputMode mode = 1;
+  // Key prefix inside the bucket, e.g. "sessions/<id>/pages". Letters,
+  // digits and - _ . / only; no "..". Required for STORE.
+  string object_prefix = 2;
+  bool store_original = 3;             // also store the uploaded file (STORE only)
+}
+
+enum OutputMode {
+  OUTPUT_MODE_UNSPECIFIED = 0;
+  OUTPUT_MODE_STORE = 1;
+  OUTPUT_MODE_INLINE = 2;
+}
+
+enum Outcome {
+  OUTCOME_UNSPECIFIED = 0;
+  OUTCOME_CLEAN = 1;
+  OUTCOME_BLOCKED = 2;                 // a scanner flagged the file
+  OUTCOME_SCAN_FAILED = 3;             // a scanner that is on could not scan it
+  OUTCOME_REJECTED = 4;                // wrong type, too large, bad request
+}
+
+message Finding {
+  string scanner = 1;                  // "clamav" | "yara" | "structure"
+  string name = 2;                     // signature or rule name
+  string description = 3;
+}
+
+message ScanResult {
+  Outcome outcome = 1;
+  string sha256 = 2;
+  FileType detected_type = 3;
+  uint64 size_bytes = 4;
+  repeated Finding findings = 5;
+  string message = 6;                  // plain text, safe to show to a user
+  string error = 7;                    // technical detail for logs (scan failures)
+  bool clamav_ran = 8;
+  bool yara_ran = 9;
+  uint64 duration_ms = 10;
+}
+
+message ProcessEvent {
+  oneof event {
+    Progress progress = 1;
+    ScanResult scan = 2;
+    Page page = 3;
+    Done done = 4;
+  }
+}
+
+message Progress {
+  string stage = 1;                    // "receiving" | "scanning" | "rendering" | "storing"
+  uint32 current = 2;
+  uint32 total = 3;
+}
+
+message Page {
+  uint32 number = 1;                   // 1-based
+  uint32 width = 2;
+  uint32 height = 3;
+  ImageFormat format = 4;
+  string sha256 = 5;
+  uint64 size_bytes = 6;
+  string object_key = 7;               // STORE mode
+  bytes data = 8;                      // INLINE mode
+}
+
+message Done {
+  uint32 page_count = 1;
+  string original_object_key = 2;      // when store_original was set
+  uint64 duration_ms = 3;
+}
+
+message HealthRequest {}
+
+message HealthResponse {
+  bool ready = 1;                      // can scan with the default policy right now
+  ComponentHealth clamav = 2;
+  ComponentHealth yara = 3;
+  ComponentHealth storage = 4;
+  ComponentHealth renderer = 5;
+  string version = 6;
+  ScanDefaults defaults = 7;
+}
+
+message ComponentHealth {
+  bool enabled = 1;
+  bool up = 2;
+  string info = 3;
+  string error = 4;
+}
+
+message ScanDefaults {
+  bool clamav = 1;
+  bool yara = 2;
+  uint32 max_file_mb = 3;
+  uint32 max_pages = 4;
+  bool client_may_disable = 5;
+}
